@@ -9,6 +9,8 @@ struct ParsedTransaction {
     let amountMinor: Int       // копійки, від'ємна = витрата
     let title: String
     let mcc: Int?
+    /// Категорія, яку парсер визначив сам (коли в виписці немає MCC).
+    var categoryHint: Category? = nil
 }
 
 struct ParsedStatement {
@@ -29,12 +31,14 @@ enum StatementImportError: LocalizedError {
     case unsupportedFormat(String)
     case unreadable
     case noTransactions
+    case unrecognizedStatement
 
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat(let ext): "Формат .\(ext) поки не підтримується."
         case .unreadable:                 "Не вдалося прочитати файл виписки."
         case .noTransactions:             "У файлі не знайдено операцій."
+        case .unrecognizedStatement:      "Не вдалося розпізнати виписку. Поки підтримуються PDF-виписки UKRSIBBANK."
         }
     }
 }
@@ -51,6 +55,8 @@ enum StatementImporter {
         switch url.pathExtension.lowercased() {
         case "xlsx":
             statement = try OTPStatementParser.parse(url)
+        case "pdf":
+            statement = try UkrsibStatementParser.parse(url)
         default:
             throw StatementImportError.unsupportedFormat(url.pathExtension.lowercased())
         }
@@ -92,6 +98,9 @@ enum StatementImporter {
     private static func category(for item: ParsedTransaction, rules: [String: Category]) -> Category {
         if item.amountMinor < 0, let userCategory = rules[CategoryRule.key(for: item.title)] {
             return userCategory
+        }
+        if let hint = item.categoryHint {
+            return hint
         }
         if let mcc = item.mcc {
             return MonoMapping.category(mcc: mcc, amount: item.amountMinor)
